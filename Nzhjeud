@@ -1,0 +1,143 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+if not RunService:IsServer() then
+	return
+end
+
+local INTERMISSION = 15
+local ROUND_TIME = 120
+local CATCH_DISTANCE = 5
+
+local labels = {}
+
+local function makeHud(player)
+	local pg = player:WaitForChild("PlayerGui", 10)
+	if not pg or player.Parent == nil then
+		return
+	end
+	local old = pg:FindFirstChild("RoundHud")
+	if old then
+		old:Destroy()
+	end
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "RoundHud"
+	gui.ResetOnSpawn = false
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(0, 420, 0, 50)
+	label.Position = UDim2.new(0.5, -210, 0, 10)
+	label.BackgroundColor3 = Color3.new(0, 0, 0)
+	label.BackgroundTransparency = 0.4
+	label.TextColor3 = Color3.new(1, 1, 1)
+	label.TextScaled = true
+	label.Font = Enum.Font.GothamBold
+	label.Text = ""
+	label.Parent = gui
+
+	gui.Parent = pg
+	labels[player] = label
+end
+
+local function setText(text)
+	for player, label in pairs(labels) do
+		if player.Parent == nil then
+			labels[player] = nil
+		else
+			label.Text = text
+		end
+	end
+end
+
+Players.PlayerAdded:Connect(makeHud)
+Players.PlayerRemoving:Connect(function(player)
+	labels[player] = nil
+end)
+for _, p in ipairs(Players:GetPlayers()) do
+	task.spawn(makeHud, p)
+end
+
+local function getRoot(player)
+	local char = player.Character
+	return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+local function isAlive(player)
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	return hum ~= nil and hum.Health > 0
+end
+
+local function runRound()
+	local pool = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		if isAlive(p) then
+			table.insert(pool, p)
+		end
+	end
+
+	if #pool < 2 then
+		setText("Esperando jogadores...")
+		task.wait(3)
+		return
+	end
+
+	local piggy = pool[math.random(#pool)]
+	local survivors = {}
+	for _, p in ipairs(pool) do
+		if p ~= piggy then
+			survivors[p] = true
+		end
+	end
+
+	piggy:SetAttribute("IsPiggy", true)
+
+	local startTime = os.clock()
+	while os.clock() - startTime < ROUND_TIME do
+		local remaining = math.ceil(ROUND_TIME - (os.clock() - startTime))
+		setText(piggy.Name .. " é o Piggy! " .. remaining)
+
+		local piggyRoot = getRoot(piggy)
+		if piggy.Parent == nil or not piggyRoot or not isAlive(piggy) then
+			break
+		end
+
+		for p in pairs(survivors) do
+			local r = getRoot(p)
+			if p.Parent == nil or not r or not isAlive(p) then
+				survivors[p] = nil
+			elseif (r.Position - piggyRoot.Position).Magnitude <= CATCH_DISTANCE then
+				survivors[p] = nil
+				local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+				if hum then
+					hum.Health = 0
+				end
+			end
+		end
+
+		if next(survivors) == nil then
+			break
+		end
+		task.wait(0.2)
+	end
+
+	if next(survivors) ~= nil then
+		setText("Os sobreviventes venceram!")
+	else
+		setText("O Piggy venceu!")
+	end
+
+	if piggy.Parent then
+		piggy:SetAttribute("IsPiggy", nil)
+	end
+	task.wait(5)
+end
+
+while true do
+	for s = INTERMISSION, 1, -1 do
+		setText("Próxima rodada em " .. s)
+		task.wait(1)
+	end
+	runRound()
+end
